@@ -51,21 +51,26 @@ def _post(url: str, payload: dict, headers: dict | None = None, timeout: int = 1
     return response.json()
 
 
-def _gemini(prompt: str) -> str:
+def _gemini(prompt: str, system: str | None = None, json_mode: bool = False) -> str:
     key = keys.get("GEMINI_API_KEY")
     if not key:
         raise PipelineError("Нет ключа Gemini. Добавь его на вкладке «Ключи» или переменной GEMINI_API_KEY.")
+    body: dict = {"contents": [{"parts": [{"text": prompt}]}]}
+    if system:
+        body["systemInstruction"] = {"parts": [{"text": system}]}
+    if json_mode:
+        body["generationConfig"] = {"responseMimeType": "application/json"}
+    timeout = config.GEMINI_PLAN_TIMEOUT if json_mode else config.GEMINI_TIMEOUT
     problem = ""
     # если основная модель молчит или перегружена, пробуем более быструю
     for model in dict.fromkeys((config.GEMINI_MODEL, config.GEMINI_FALLBACK_MODEL)):
         try:
             response = requests.post(
                 f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-                json={"contents": [{"parts": [{"text": prompt}]}]},
-                headers={"x-goog-api-key": key}, timeout=config.GEMINI_TIMEOUT,
+                json=body, headers={"x-goog-api-key": key}, timeout=timeout,
             )
         except requests.Timeout:
-            problem = f"нет ответа за {config.GEMINI_TIMEOUT} с"
+            problem = f"нет ответа за {timeout} с"
             continue
         except requests.RequestException as error:
             raise PipelineError(f"Нет связи с Google: {error}") from error
@@ -82,12 +87,13 @@ def _gemini(prompt: str) -> str:
     raise PipelineError(f"Gemini не помог: {problem}. Подожди пару минут и попробуй ещё раз.")
 
 
-def _ollama(prompt: str) -> str:
-    data = _post(
-        f"{config.OLLAMA_URL}/api/generate",
-        {"model": config.OLLAMA_MODEL, "prompt": prompt, "stream": False},
-        timeout=600,
-    )
+def _ollama(prompt: str, system: str | None = None, json_mode: bool = False) -> str:
+    payload = {"model": config.OLLAMA_MODEL, "prompt": prompt, "stream": False}
+    if system:
+        payload["system"] = system
+    if json_mode:
+        payload["format"] = "json"
+    data = _post(f"{config.OLLAMA_URL}/api/generate", payload, timeout=600)
     return data.get("response", "")
 
 
@@ -109,11 +115,16 @@ ADAPT_PROMPT = (
 WORDS_PER_SECOND = 2.4
 
 
-def _ask(prompt: str, provider: str) -> str:
+def ask_raw(prompt: str, provider: str, **options) -> str:
+    """Ответ модели как есть (для JSON)."""
     providers = {"gemini": _gemini, "ollama": _ollama}
     if provider not in providers:
         raise PipelineError(f"Неизвестный генератор: {provider}")
-    text = clean_text(providers[provider](prompt))
+    return providers[provider](prompt, **options)
+
+
+def _ask(prompt: str, provider: str) -> str:
+    text = clean_text(ask_raw(prompt, provider))
     if not text:
         raise PipelineError("Генератор вернул пустой текст.")
     return text

@@ -43,11 +43,19 @@ def build_parser() -> argparse.ArgumentParser:
     source.add_argument("--text", help="готовый текст диктора")
     source.add_argument("--file", type=Path, help="файл с текстом (UTF-8)")
     source.add_argument("--topic", help="тема — текст напишет нейросеть")
+    source.add_argument("--plan", type=Path, help="план по сценам (JSON из команды plan), фоны — с Pixabay")
     make.add_argument("--llm", choices=("gemini", "ollama"), default="gemini", help="кто пишет текст по --topic")
     make.add_argument("--language", default="русский", help="язык сценария для --topic")
     make.add_argument("--words", type=int, default=90, help="примерная длина сценария")
     _voice_options(make)
     _common_options(make)
+
+    plan = commands.add_parser("plan", help="составить план ролика по сценам (JSON)")
+    plan.add_argument("--topic", required=True)
+    plan.add_argument("--llm", choices=("gemini", "ollama"), default="gemini")
+    plan.add_argument("--language", default="русский")
+    plan.add_argument("--seconds", type=int, default=40, help="желаемая длина ролика")
+    plan.add_argument("-o", "--output", type=Path, help="куда сохранить (по умолчанию в output/)")
 
     auto = commands.add_parser("auto", help="найти вирусную тему и сделать видео")
     auto.add_argument("--source", choices=("reddit", "google"), default="reddit")
@@ -204,6 +212,18 @@ def run(args: argparse.Namespace) -> int:
             "Посмотреть темы без ключа: добавь --list."
         )
 
+    if args.command == "plan":
+        import json
+
+        from src.director import make_plan
+
+        data = make_plan(args.topic, args.llm, args.language, args.seconds)
+        target = args.output or config.OUTPUT_DIR / f"plan_{time.strftime('%Y%m%d_%H%M%S')}.json"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        print(f"Готово: {target}")
+        return 0
+
     settings = RenderSettings(fps=args.fps, uniquify=not args.no_uniquify)
     style = SubtitleStyle(mode=args.subs)
     stamp = f"{time.strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:4]}"
@@ -216,6 +236,21 @@ def run(args: argparse.Namespace) -> int:
         result = run_auto(args, output, job_dir, settings, style)
         if result is None:  # --list: только показали темы
             return 0
+    elif args.command == "make" and args.plan:
+        import json
+
+        from src.director import validate_plan
+        from src.scenes import produce_from_plan
+
+        try:
+            data = json.loads(args.plan.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError) as error:
+            raise PipelineError(f"Не удалось прочитать план {args.plan}: {error}") from error
+        result = produce_from_plan(
+            validate_plan(data), config.VOICES.get(args.voice.lower(), args.voice), args.rate, output, job_dir,
+            settings, style, background=args.background, music=args.music,
+            use_music=not args.no_music, seed=args.seed,
+        )
     elif args.command == "make":
         from src.script_gen import clean_text, generate_script
 

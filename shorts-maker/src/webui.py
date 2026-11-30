@@ -145,12 +145,12 @@ class App:
                         "time": time.strftime("%d.%m %H:%M", time.localtime(p.stat().st_mtime))}
                        for p in videos[:30]],
             "keys": keys.status(),
-            "api": 2,
+            "api": 3,
             "job": self.job.status() if self.job else None,
         }
 
     def start(self, data: dict) -> dict:
-        kind = _choice(data, "kind", ("make", "clip"), "make")
+        kind = _choice(data, "kind", ("make", "scenes", "clip"), "make")
         output = config.OUTPUT_DIR / f"{kind}_{time.strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:4]}.mp4"
         common = [
             f"--output={output}",
@@ -164,16 +164,25 @@ class App:
             if self.job and self.job.state == "running":
                 raise PipelineError("Уже идёт сборка. Дождись конца или отмени.")
             cleanup, topic_key = None, ""
-            if kind == "make":
-                text = _text(data, "text", 8000)
-                if not text:
-                    raise PipelineError("Напиши текст для озвучки.")
+            if kind in ("make", "scenes"):
+                if kind == "scenes":
+                    from src.director import validate_plan
+
+                    if not keys.get("PIXABAY_API_KEY"):
+                        raise PipelineError("Нужен ключ Pixabay: добавь его на вкладке «Ключи».")
+                    text = json.dumps(validate_plan(data.get("plan")), ensure_ascii=False)
+                    option, suffix = "--plan", "json"
+                else:
+                    text = _text(data, "text", 8000)
+                    if not text:
+                        raise PipelineError("Напиши текст для озвучки.")
+                    option, suffix = "--file", "txt"
                 voice = _choice(data, "voice", tuple(config.VOICES), "dmitry")
                 rate = data.get("rate", 8)
                 if not isinstance(rate, int) or not -50 <= rate <= 100:
                     raise PipelineError("Скорость речи — от -50 до 100 процентов.")
-                cleanup = config.TEMP_DIR / f"ui_{uuid.uuid4().hex}.txt"
-                arguments = ["make", f"--file={cleanup}", f"--voice={voice}", f"--rate={rate:+d}%", *common]
+                cleanup = config.TEMP_DIR / f"ui_{uuid.uuid4().hex}.{suffix}"
+                arguments = ["make", f"{option}={cleanup}", f"--voice={voice}", f"--rate={rate:+d}%", *common]
                 background = _asset(data, "background", config.BACKGROUNDS_DIR, config.VIDEO_EXTENSIONS)
                 music = _asset(data, "music", config.MUSIC_DIR, config.AUDIO_EXTENSIONS)
                 if background:
@@ -256,20 +265,41 @@ class App:
             raise PipelineError("Напиши тему.")
         return {"text": generate_script(topic, provider, language, 100)}
 
+    def plan(self, data: dict) -> dict:
+        from src.director import make_plan
+
+        topic = _text(data, "topic", 300)
+        if not topic:
+            raise PipelineError("Напиши тему.")
+        seconds = data.get("seconds", 40)
+        if not isinstance(seconds, int) or not 15 <= seconds <= 90:
+            raise PipelineError("Длина ролика — от 15 до 90 секунд.")
+        return {"plan": make_plan(
+            topic,
+            _choice(data, "llm", ("gemini", "ollama"), "gemini"),
+            _choice(data, "language", ("русский", "english", "ქართული"), "русский"),
+            seconds,
+        )}
+
     def save_keys(self, data: dict) -> dict:
         keys.save({name: _text(data, name, 300) for name in keys.NAMES if name in data})
         return {"keys": keys.status()}
 
     def delete_keys(self, data: dict) -> dict:
-        service = _choice(data, "service", ("gemini", "reddit"), "gemini")
+        service = _choice(data, "service", ("gemini", "pixabay", "reddit"), "gemini")
         keys.delete(tuple(n for n in keys.NAMES if n.startswith(service.upper())))
         return {"keys": keys.status()}
 
     def check_key(self, data: dict) -> dict:
-        if _choice(data, "service", ("gemini", "reddit"), "gemini") == "gemini":
+        service = _choice(data, "service", ("gemini", "pixabay", "reddit"), "gemini")
+        if service == "gemini":
             from src.script_gen import check_gemini
 
             check_gemini()
+        elif service == "pixabay":
+            from src.stock import check_pixabay
+
+            check_pixabay()
         else:
             from src.trend_finder import check_reddit
 
@@ -364,7 +394,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self._local_host() or self.headers.get("X-Token") != TOKEN:
             return self._json({"error": "Обнови страницу (F5)."}, HTTPStatus.FORBIDDEN)
         actions = {"/api/start": self.app.start, "/api/cancel": self.app.cancel, "/api/trends": self.app.trends,
-                   "/api/script": self.app.script, "/api/open": self.app.open_folder,
+                   "/api/script": self.app.script, "/api/plan": self.app.plan, "/api/open": self.app.open_folder,
                    "/api/keys/save": self.app.save_keys, "/api/keys/delete": self.app.delete_keys,
                    "/api/keys/check": self.app.check_key}
         action = actions.get(self.path)

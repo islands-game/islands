@@ -15,7 +15,7 @@
   h2 { margin:0 0 10px; font-size:17px; }
   .dim { color:var(--dim); font-size:14px; }
   .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:16px; margin-bottom:16px; }
-  .tabs { display:flex; gap:8px; margin-bottom:12px; }
+  .tabs { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px; }
   button, select, input, textarea { font:inherit; color:var(--text); background:#11151e; border:1px solid var(--line); border-radius:10px; padding:10px 12px; }
   button { cursor:pointer; min-height:44px; } button:hover:not(:disabled) { border-color:var(--accent); }
   button:disabled { opacity:.5; cursor:default; }
@@ -32,7 +32,9 @@
   .row { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; } .row > input { flex:1; min-width:180px; width:auto; }
   a { color:var(--accent); overflow-wrap:anywhere; }
   .badge { font-size:13px; font-weight:400; color:var(--dim); } .badge.on { color:var(--ok); }
-  .tabs button { padding:10px 4px; }
+  .tabs button { padding:10px 4px; min-width:64px; }
+  .scene { border-top:1px solid var(--line); padding-top:10px; margin-top:10px; }
+  .scene textarea { min-height:80px; margin:4px 0 8px; }
   #chips button[aria-pressed=true] { border-color:var(--accent); color:var(--accent); }
   .big { width:100%; font-size:18px; min-height:54px; }
   details summary { cursor:pointer; color:var(--dim); min-height:32px; }
@@ -58,6 +60,7 @@
   <main>
     <div class="tabs" role="tablist">
       <button role="tab" data-tab="make">Из текста</button>
+      <button role="tab" data-tab="scenes">Сцены</button>
       <button role="tab" data-tab="trends">Темы</button>
       <button role="tab" data-tab="clip">Нарезка</button>
       <button role="tab" data-tab="keys">Ключи</button>
@@ -73,12 +76,28 @@
           <div class="row"><input id="topic" maxlength="300" placeholder="Тема, например: почему коты мурлыкают"><button id="write">Написать</button></div>
         </details>
       </div>
+    </section>
+
+    <section data-panel="scenes" hidden>
+      <div class="card">
+        <h2>Ролик по сценам</h2>
+        <p class="dim">Нейросеть составит план из нескольких сцен, а для каждой найдётся своё видео на
+          <a href="https://pixabay.com" target="_blank" rel="noopener noreferrer">Pixabay</a>.</p>
+        <label>Тема<input id="planTopic" maxlength="300" placeholder="Например: почему океан солёный"></label>
+        <div class="grid"><label>Длина, секунд<input type="number" id="planSeconds" min="15" max="90" value="40"></label></div>
+        <div class="row"><button id="makePlan" class="primary">Составить план</button></div>
+        <div id="plan"></div>
+        <p class="dim">Проверь факты и текст до сборки. Видео ищется по английским словам под каждой сценой.</p>
+      </div>
+    </section>
+
+    <section data-panel="voice">
       <div class="card">
         <h2>Голос и фон</h2>
         <div class="grid">
           <label>Голос<select id="voice"></select></label>
           <label>Скорость речи: <span id="rateValue"></span><input type="range" id="rate" min="-20" max="40" value="8"></label>
-          <label>Фон<select id="background"></select></label>
+          <label id="backgroundBox">Фон<select id="background"></select></label>
           <label>Музыка<select id="music"></select></label>
         </div>
         <div class="row">
@@ -135,6 +154,18 @@
         <p class="dim" id="geminiResult" role="status"></p>
       </div>
       <div class="card">
+        <h2>Pixabay <span class="badge" id="pixabayState"></span></h2>
+        <p class="dim">Нужен для вкладки «Сцены»: видео под каждую сцену. Бесплатный ключ:
+          <a href="https://pixabay.com/api/docs/" target="_blank" rel="noopener noreferrer">pixabay.com/api/docs</a> (ключ виден на этой странице после входа)</p>
+        <label>Ключ API<input type="password" data-key="PIXABAY_API_KEY" autocomplete="off" spellcheck="false"></label>
+        <div class="row">
+          <button class="primary" data-save="pixabay">Сохранить</button>
+          <button data-check="pixabay">Проверить</button>
+          <button data-delete="pixabay">Удалить</button>
+        </div>
+        <p class="dim" id="pixabayResult" role="status"></p>
+      </div>
+      <div class="card">
         <h2>Reddit <span class="badge" id="redditState"></span></h2>
         <p class="dim">Нужен только для тем из Reddit. Создай приложение типа «script»:
           <a href="https://www.reddit.com/prefs/apps" target="_blank" rel="noopener noreferrer">reddit.com/prefs/apps</a></p>
@@ -187,7 +218,7 @@
 <script>
 const $ = id => document.getElementById(id);
 const token = document.querySelector('meta[name=token]').content;
-let tab = 'make', topicKey = '', running = false, shown = '', listsKey = '';
+let tab = 'make', topicKey = '', running = false, shown = '', listsKey = '', plan = null;
 
 function showError(message) {
   $('error').textContent = message + '\n(нажми, чтобы скрыть)';
@@ -224,6 +255,8 @@ function setTab(name) {
   tab = name;
   document.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === name));
   document.querySelectorAll('[data-panel]').forEach(p => p.hidden = p.dataset.panel !== name);
+  document.querySelector('[data-panel=voice]').hidden = name !== 'make' && name !== 'scenes';
+  $('backgroundBox').hidden = name === 'scenes';  // у сцен фоны берутся с Pixabay
   $('create').hidden = name === 'trends' || name === 'keys';
   $('common').hidden = name === 'keys';
 }
@@ -251,7 +284,7 @@ function play(name) {
   $('player').src = '/video/' + encodeURIComponent(name);
 }
 
-const services = { gemini: ['GEMINI_API_KEY'], reddit: ['REDDIT_CLIENT_ID', 'REDDIT_CLIENT_SECRET'] };
+const services = { gemini: ['GEMINI_API_KEY'], pixabay: ['PIXABAY_API_KEY'], reddit: ['REDDIT_CLIENT_ID', 'REDDIT_CLIENT_SECRET'] };
 
 function showKeys(keys) {
   for (const [service, names] of Object.entries(services)) {
@@ -298,7 +331,7 @@ function render(state) {
   }
   // страница читается с диска заново, а программа в памяти может остаться старой
   if (state.keys) showKeys(state.keys);
-  if (state.api !== 2 && $('error').hidden) showError('Программа запущена в старой версии. Закрой чёрное окно и запусти «Открыть shorts-maker.bat» заново, потом обнови страницу.');
+  if (state.api !== 3 && $('error').hidden) showError('Программа запущена в старой версии. Закрой чёрное окно и запусти «Открыть shorts-maker.bat» заново, потом обнови страницу.');
   if (key !== listsKey) {
     listsKey = key;
     options($('background'), state.backgrounds, [['', state.backgrounds.length ? 'случайный' : 'нет файлов — добавь в папку']]);
@@ -340,7 +373,13 @@ async function poll() {
 $('create').onclick = async () => {
   showError('');
   const body = { kind: tab, subs: $('subs').value, fps: Number($('fps').value), uniquify: $('uniquify').checked };
-  if (tab === 'make') Object.assign(body, {
+  if (tab === 'scenes') {
+    if (!plan) { showError('Сначала составь план.'); return; }
+    Object.assign(body, {
+      plan, voice: $('voice').value, rate: Number($('rate').value),
+      music: $('music').value === '-' ? '' : $('music').value, noMusic: $('music').value === '-'
+    });
+  } else if (tab === 'make') Object.assign(body, {
     text: $('text').value, voice: $('voice').value, rate: Number($('rate').value), background: $('background').value,
     music: $('music').value === '-' ? '' : $('music').value, noMusic: $('music').value === '-', topicKey
   });
@@ -404,6 +443,42 @@ $('find').onclick = () => busy($('find'), 'Думаю…', async () => {
     });
     info.append(title, details); row.append(info, button); $('topics').append(row);
   }
+});
+
+function field(label, tag, value, change) {
+  const box = document.createElement('label'), input = document.createElement(tag);
+  box.textContent = label;
+  input.value = value;  // только value и textContent: это текст от нейросети
+  input.style.width = '100%';
+  input.oninput = () => change(input.value);
+  box.append(input);
+  return box;
+}
+
+function showPlan() {
+  const title = document.createElement('h2'), about = document.createElement('p');
+  title.textContent = plan.title;
+  about.className = 'dim';
+  about.textContent = [plan.description, plan.tags.join(' ')].filter(Boolean).join(' · ');
+  $('plan').replaceChildren(title, about, ...plan.scenes.map(scene => {
+    const box = document.createElement('div');
+    box.className = 'scene';
+    box.append(
+      field(`Сцена ${scene.scene_number}: что говорит диктор`, 'textarea', scene.narration, v => scene.narration = v),
+      field('Что искать на Pixabay (через запятую)', 'input', scene.stock_keywords.join(', '),
+        v => scene.stock_keywords = v.split(',').map(s => s.trim()).filter(Boolean))
+    );
+    return box;
+  }));
+}
+
+$('makePlan').onclick = () => busy($('makePlan'), 'Составляю…', async () => {
+  const data = await api('/api/plan', {
+    topic: $('planTopic').value, seconds: Number($('planSeconds').value),
+    llm: $('llm').value, language: $('language').value
+  });
+  plan = data.plan;
+  showPlan();
 });
 
 setTab('make');

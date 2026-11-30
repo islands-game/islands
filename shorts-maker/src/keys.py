@@ -14,7 +14,7 @@ from pathlib import Path
 
 from src import PipelineError
 
-NAMES = ("GEMINI_API_KEY", "REDDIT_CLIENT_ID", "REDDIT_CLIENT_SECRET")
+NAMES = ("GEMINI_API_KEY", "PIXABAY_API_KEY", "REDDIT_CLIENT_ID", "REDDIT_CLIENT_SECRET")
 
 
 def path() -> Path:
