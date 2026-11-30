@@ -108,7 +108,8 @@ def video_chain(settings: RenderSettings, unique: Uniqueness, subtitles_filter: 
     return ",".join(filters)
 
 
-def prepare_job(job_dir: Path, words: list[Word], style: SubtitleStyle, settings: RenderSettings) -> str:
+def prepare_job(job_dir: Path, words: list[Word], style: SubtitleStyle, settings: RenderSettings,
+                label: str = "") -> str:
     """Кладёт subs.ass и шрифты в рабочую папку и возвращает фильтр субтитров.
 
     FFmpeg запускается из этой папки с относительными путями: так не нужно
@@ -121,7 +122,9 @@ def prepare_job(job_dir: Path, words: list[Word], style: SubtitleStyle, settings
     for font in config.FONTS_DIR.glob("*"):
         if font.suffix.lower() in {".ttf", ".otf"}:
             shutil.copy2(font, fonts / font.name)
-    build_ass(words, job_dir / "subs.ass", style, settings.width, settings.height)
+    if Path(style.font_file).is_absolute() and Path(style.font_file).is_file():  # шрифт из оформления
+        shutil.copy2(style.font_file, fonts / Path(style.font_file).name)
+    build_ass(words, job_dir / "subs.ass", style, settings.width, settings.height, label)
     return "subtitles=subs.ass:fontsdir=fonts"
 
 
@@ -145,6 +148,8 @@ def render_video(
     music: Path | None = None,
     use_music: bool = True,
     seed: int | None = None,
+    logo: Path | None = None,
+    label: str = "",
 ) -> Path:
     """Фон + голос + музыка + субтитры → готовый MP4."""
     rng = random.Random(seed)
@@ -171,7 +176,7 @@ def render_video(
     unique = Uniqueness.create(settings, rng)
     total = probe(voice).duration + settings.tail
     final_duration = total / unique.speed
-    subtitles_filter = prepare_job(job_dir, words, style, settings)
+    subtitles_filter = prepare_job(job_dir, words, style, settings, label)
 
     inputs: list[str] = []
     if info.duration > total + 1:
@@ -195,6 +200,17 @@ def render_video(
             f"volume='{duck_expression(words, settings)}':eval=frame,"
             f"afade=t=out:st={fade_start:.3f}:d=1[music]",
             f"[voice][music]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95:level=false{speed}[a]",
+        ]
+
+    if logo is not None:
+        number = inputs.count("-i")  # номер нового входа
+        inputs += ["-i", str(Path(logo).resolve())]
+        graph[0] = graph[0].removesuffix("[v]") + "[base]"
+        width = settings.width
+        graph += [
+            f"[{number}:v]scale={round(width * 0.24)}:{round(width * 0.18)}:force_original_aspect_ratio=decrease[logo]",
+            # правый верхний угол, ниже кнопок площадок; одна картинка держится весь ролик
+            f"[base][logo]overlay=W-w-{round(width * 0.055)}:{round(settings.height * 0.09)},format=yuv420p[v]",
         ]
 
     (job_dir / "graph.txt").write_text(";\n".join(graph), encoding="utf-8")

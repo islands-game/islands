@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import argparse
+import random
 import shutil
 import sys
 import time
@@ -33,6 +34,8 @@ def _voice_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--music", type=Path, help="конкретная музыка вместо случайной")
     parser.add_argument("--no-music", action="store_true")
     parser.add_argument("--no-yo", action="store_true", help="не расставлять букву «ё» (ruaccent)")
+    parser.add_argument("--look", help="оформление: имя папки из assets/looks")
+    parser.add_argument("--ad-label", action="store_true", help="пометка «Реклама» в углу")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -125,12 +128,31 @@ def check_environment() -> int:
     return 1 if problems else 0
 
 
+AD_LABEL = "Реклама"
+
+
+def apply_look(args: argparse.Namespace, settings: RenderSettings,
+               style: SubtitleStyle) -> tuple[RenderSettings, SubtitleStyle, Path | None]:
+    """Подставляет цвета, шрифт и музыку из выбранного оформления; возвращает ещё и логотип."""
+    if not args.look:
+        return settings, style, None
+    from src import looks
+
+    look = looks.load(args.look)
+    style, settings = looks.apply(look, style, settings)
+    if look.music and not args.music and not args.no_music:  # выбранный вручную трек важнее
+        args.music = random.Random(args.seed).choice(look.music)
+    print(f"Оформление: {look.name}")
+    return settings, style, look.logo
+
+
 def produce_video(text: str, args: argparse.Namespace, output: Path, job_dir: Path,
                   settings: RenderSettings, style: SubtitleStyle) -> Path:
     """Общий конец make и auto: озвучка → субтитры → FFmpeg."""
     from src.tts import synthesize
     from src.video_editor import render_video
 
+    settings, style, logo = apply_look(args, settings, style)  # до озвучки: ошибка видна сразу
     voice_name = config.VOICES.get(args.voice.lower(), args.voice)
     voice_path = job_dir / "voice.mp3"
     words = synthesize(text, voice_name, args.rate, voice_path, yo=not args.no_yo)
@@ -138,6 +160,7 @@ def produce_video(text: str, args: argparse.Namespace, output: Path, job_dir: Pa
         voice_path, words, output, job_dir, settings, style,
         background=args.background, music=args.music,
         use_music=not args.no_music, seed=args.seed,
+        logo=logo, label=AD_LABEL if args.ad_label else "",
     )
     # сценарий рядом с видео — пригодится для описания ролика
     result.with_suffix(".txt").write_text(text, encoding="utf-8")
@@ -277,10 +300,12 @@ def run(args: argparse.Namespace) -> int:
             data = json.loads(args.plan.read_text(encoding="utf-8-sig"))
         except (OSError, ValueError) as error:
             raise PipelineError(f"Не удалось прочитать план {args.plan}: {error}") from error
+        settings, style, logo = apply_look(args, settings, style)
         result = produce_from_plan(
             validate_plan(data), config.VOICES.get(args.voice.lower(), args.voice), args.rate, output, job_dir,
             settings, style, background=args.background, music=args.music,
             use_music=not args.no_music, seed=args.seed, yo=not args.no_yo,
+            logo=logo, label=AD_LABEL if args.ad_label else "",
         )
     elif args.command == "make":
         from src.script_gen import clean_text, generate_script

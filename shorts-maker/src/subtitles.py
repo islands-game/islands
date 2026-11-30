@@ -94,7 +94,9 @@ def _events(words: list[Word], style: SubtitleStyle) -> list[tuple[float, float,
     return events
 
 
-def build_ass(words: list[Word], path: Path, style: SubtitleStyle, width: int, height: int) -> Path:
+def build_ass(words: list[Word], path: Path, style: SubtitleStyle, width: int, height: int,
+              label: str = "") -> Path:
+    """label — постоянная пометка в левом верхнем углу (например, «Реклама»)."""
     if not words:
         raise PipelineError("Нет слов для субтитров.")
     if style.mode not in {"highlight", "karaoke", "word"}:
@@ -114,6 +116,7 @@ ScaledBorderAndShadow: yes
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: Main,{name},{round(style.font_size * scale)},{primary},{style.text_color},{style.outline_color},&H80000000,{bold},0,0,0,100,100,0,0,1,{style.outline * scale:.1f},{style.shadow * scale:.1f},5,{round(style.margin_h * scale)},{round(style.margin_h * scale)},0,1
+Style: Label,{name},{round(46 * scale)},&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,{bold},0,0,0,100,100,0,0,1,{4 * scale:.1f},0,7,{round(60 * scale)},{round(60 * scale)},{round(200 * scale)},1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -123,6 +126,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         for start, end, text in _events(words, style)
         if end - start >= 0.01
     ]
+    if label:  # до конца ролика, включая паузу после последнего слова
+        lines.append(f"Dialogue: 1,0:00:00.00,9:00:00.00,Label,,0,0,0,,{_clean(label, False)}")
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(header + "\n".join(lines) + "\n", encoding="utf-8-sig")
     return path

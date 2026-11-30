@@ -23,12 +23,13 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 import config
-from src import PipelineError, keys
+from src import PipelineError, keys, looks
 
 PAGE = config.ROOT / "ui" / "index.html"
 TOKEN = secrets.token_urlsafe(24)  # чужая страница в браузере не сможет слать нам команды
 MAX_BODY = 200_000
-FOLDERS = {"backgrounds": config.BACKGROUNDS_DIR, "music": config.MUSIC_DIR, "output": config.OUTPUT_DIR}
+FOLDERS = {"backgrounds": config.BACKGROUNDS_DIR, "music": config.MUSIC_DIR, "looks": config.LOOKS_DIR,
+           "output": config.OUTPUT_DIR}
 
 
 def _names(folder: Path, extensions: set[str]) -> list[str]:
@@ -144,8 +145,9 @@ class App:
             "videos": [{"name": p.name, "size": p.stat().st_size,
                         "time": time.strftime("%d.%m %H:%M", time.localtime(p.stat().st_mtime))}
                        for p in videos[:30]],
+            "looks": looks.available(),
             "keys": keys.status(),
-            "api": 3,
+            "api": 4,
             "job": self.job.status() if self.job else None,
         }
 
@@ -191,6 +193,12 @@ class App:
                     arguments.append(f"--music={music}")
                 if not data.get("yo", True):
                     arguments.append("--no-yo")
+                look = _text(data, "look", 200)
+                if look:
+                    looks.load(look)  # ошибка в look.json видна сразу, а не после озвучки
+                    arguments.append(f"--look={look}")
+                if data.get("adLabel"):
+                    arguments.append("--ad-label")
                 topic_key = _text(data, "topicKey", 300)
                 # пишем файл, только когда все поля уже проверены
                 config.TEMP_DIR.mkdir(parents=True, exist_ok=True)

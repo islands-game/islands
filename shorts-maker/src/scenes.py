@@ -40,7 +40,8 @@ def scene_durations(narrations: list[str], words: list[Word], total: float) -> l
 
 def produce_from_plan(plan: dict, voice_name: str, rate: str, output: Path, job_dir: Path,
                       settings: RenderSettings, style: SubtitleStyle, background: Path | None = None,
-                      music: Path | None = None, use_music: bool = True, seed: int | None = None, yo: bool = True) -> Path:
+                      music: Path | None = None, use_music: bool = True, seed: int | None = None, yo: bool = True,
+                      logo: Path | None = None, label: str = "") -> Path:
     scenes = plan["scenes"]
     voice_path = job_dir / "voice.mp3"
     words = synthesize(narration_text(plan), voice_name, rate, voice_path, yo=yo)
@@ -53,7 +54,7 @@ def produce_from_plan(plan: dict, voice_name: str, rate: str, output: Path, job_
     )
     result = render_video(
         voice_path, words, output, job_dir, settings, style,
-        background=track.path, music=music, use_music=use_music, seed=seed,
+        background=track.path, music=music, use_music=use_music, seed=seed, logo=logo, label=label,
     )
     result.with_suffix(".txt").write_text(narration_text(plan), encoding="utf-8")
     result.with_suffix(".json").write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding="utf-8")

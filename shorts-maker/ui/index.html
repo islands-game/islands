@@ -100,11 +100,15 @@
           <label>Скорость речи: <span id="rateValue"></span><input type="range" id="rate" min="-20" max="40" value="8"></label>
           <label id="backgroundBox">Фон<select id="background"></select></label>
           <label>Музыка<select id="music"></select></label>
+          <label>Оформление<select id="look"></select></label>
         </div>
+        <p class="dim" id="lookHint" hidden>Свои цвета, шрифт, логотип и музыка. Лёгкий зум и цветокоррекция при этом выключены.</p>
         <label class="check"><input type="checkbox" id="yo" checked> Расставлять букву «ё» (русский текст)</label>
+        <label class="check"><input type="checkbox" id="adLabel"> Это реклама: добавить пометку «Реклама»</label>
         <div class="row">
           <button data-open="backgrounds">Папка фонов</button>
           <button data-open="music">Папка музыки</button>
+          <button data-open="looks">Папка оформлений</button>
         </div>
       </div>
     </section>
@@ -273,6 +277,7 @@ function updateCount() {
 }
 $('text').oninput = () => { if (!$('text').value.trim()) topicKey = ''; updateCount(); };
 $('rate').oninput = updateCount;
+$('look').onchange = () => $('lookHint').hidden = !$('look').value;
 
 function options(select, items, first) {
   const old = select.value;
@@ -326,18 +331,23 @@ document.querySelectorAll('[data-delete]').forEach(button => button.onclick = ()
 });
 
 function render(state) {
-  const key = JSON.stringify([state.backgrounds, state.music, state.videos]);
+  const looks = state.looks || [];
+  const key = JSON.stringify([state.backgrounds, state.music, state.videos, looks]);
   if (!$('voice').options.length) {
     const names = { dmitry: 'Дмитрий (рус.)', svetlana: 'Светлана (рус.)', christopher: 'Christopher (англ.)', andrew: 'Andrew (многоязычный)', emma: 'Emma (многоязычная)' };
     $('voice').replaceChildren(...Object.keys(state.voices).map(v => new Option(names[v] || v, v)));
   }
   // страница читается с диска заново, а программа в памяти может остаться старой
   if (state.keys) showKeys(state.keys);
-  if (state.api !== 3 && $('error').hidden) showError('Программа запущена в старой версии. Закрой чёрное окно и запусти «Открыть shorts-maker.bat» заново, потом обнови страницу.');
+  if (state.api !== 4 && $('error').hidden) showError('Программа запущена в старой версии. Закрой чёрное окно и запусти «Открыть shorts-maker.bat» заново, потом обнови страницу.');
   if (key !== listsKey) {
     listsKey = key;
     options($('background'), state.backgrounds, [['', state.backgrounds.length ? 'случайный' : 'нет файлов — добавь в папку']]);
     options($('music'), state.music, [['', state.music.length ? 'случайная' : 'папка пуста'], ['-', 'без музыки']]);
+    const chosen = $('look').value;
+    $('look').replaceChildren(new Option('обычное', ''), ...looks.map(l => new Option(l.name, l.id)));
+    if (looks.some(l => l.id === chosen)) $('look').value = chosen;
+    $('lookHint').hidden = !$('look').value;
     $('videos').replaceChildren(...state.videos.map(video => {
       const button = document.createElement('button');
       button.textContent = `▶ ${video.time} · ${video.name} (${(video.size / 1e6).toFixed(1)} МБ)`;
@@ -378,11 +388,11 @@ $('create').onclick = async () => {
   if (tab === 'scenes') {
     if (!plan) { showError('Сначала составь план.'); return; }
     Object.assign(body, {
-      plan, yo: $('yo').checked, voice: $('voice').value, rate: Number($('rate').value),
+      plan, look: $('look').value, adLabel: $('adLabel').checked, yo: $('yo').checked, voice: $('voice').value, rate: Number($('rate').value),
       music: $('music').value === '-' ? '' : $('music').value, noMusic: $('music').value === '-'
     });
   } else if (tab === 'make') Object.assign(body, {
-    text: $('text').value, yo: $('yo').checked, voice: $('voice').value, rate: Number($('rate').value), background: $('background').value,
+    text: $('text').value, look: $('look').value, adLabel: $('adLabel').checked, yo: $('yo').checked, voice: $('voice').value, rate: Number($('rate').value), background: $('background').value,
     music: $('music').value === '-' ? '' : $('music').value, noMusic: $('music').value === '-', topicKey
   });
   else Object.assign(body, {

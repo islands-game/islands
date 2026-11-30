@@ -13,6 +13,7 @@ ASSETS_DIR = ROOT / "assets"
 BACKGROUNDS_DIR = ASSETS_DIR / "backgrounds"
 MUSIC_DIR = ASSETS_DIR / "music"
 FONTS_DIR = ASSETS_DIR / "fonts"
+LOOKS_DIR = ASSETS_DIR / "looks"  # оформление: цвета, шрифт, логотип, музыка
 OUTPUT_DIR = ROOT / "output"
 TEMP_DIR = ROOT / "temp"
 

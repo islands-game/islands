@@ -5,6 +5,9 @@ __pycache__/
 assets/backgrounds/*
 assets/music/*
 assets/fonts/*
+# свои оформления (там могут быть чужие материалы), в git только пример
+assets/looks/*
+!assets/looks/primer/
 output/*
 temp/*
 !**/.gitkeep
