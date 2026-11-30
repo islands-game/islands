@@ -5,6 +5,9 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
+# ruaccent берёт из transformers только токенизатор — предупреждение про отсутствие PyTorch не нужно
+os.environ.setdefault("TRANSFORMERS_VERBOSITY", "error")
+
 ROOT = Path(__file__).resolve().parent
 ASSETS_DIR = ROOT / "assets"
 BACKGROUNDS_DIR = ASSETS_DIR / "backgrounds"
@@ -33,6 +36,10 @@ FALLBACK_VOICES = {
     VOICES["svetlana"]: VOICES["emma"],
 }
 TTS_RETRIES = 4
+
+# --- Буква «ё» (ruaccent) ---
+RUACCENT_MODEL = "tiny"  # самая лёгкая, ≈ 150 МБ
+RUACCENT_DIR = Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".cache") / "shorts-maker" / "ruaccent"
 
 # --- Генерация сценария ---
 GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-flash-latest")
@@ -80,7 +87,7 @@ class RenderSettings:
 
     # Музыка: громкость в паузах и во время речи (volume ducking)
     music_volume: float = 0.30
-    music_ducked_volume: float = 0.12
+    music_ducked_volume: float = 0.06  # под голосом на 80% тише, чем в паузах
     duck_ramp: float = 0.25  # сек на плавное приглушение
     tail: float = 0.5  # пауза после последнего слова
 

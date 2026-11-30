@@ -11,7 +11,6 @@ import time
 from pathlib import Path
 
 import requests
-from tqdm import tqdm
 
 import config
 from src import PipelineError, keys
@@ -19,6 +18,7 @@ from src import PipelineError, keys
 SEARCH_URL = "https://pixabay.com/api/videos/"
 CACHE_SECONDS = 24 * 60 * 60
 MAX_BYTES = 150 * 1024 * 1024
+DOWNLOAD_DEADLINE = 180  # секунд на один файл
 MAX_SIDE = 2600  # 4K не берём: несколько таких роликов сразу не влезут в память
 
 
@@ -81,11 +81,13 @@ def best_file(video: dict) -> dict | None:
     return min(enough, key=area) if enough else max(files, key=area)
 
 
-def find_video(keywords: list[str], seconds: float, used: set) -> tuple[dict, dict] | None:
+def find_video(keywords: list[str], seconds: float, used: set,
+               vertical_only: bool = False) -> tuple[dict, dict] | None:
     """Первый ещё не взятый ролик по ключевым словам: сначала вертикальные и не короче сцены."""
     for query in keywords:
         found = [(v, best_file(v)) for v in _search(query)]
-        found = [(v, f) for v, f in found if f and v.get("id") not in used]
+        found = [(v, f) for v, f in found if f and v.get("id") not in used
+                 and (not vertical_only or f["height"] > f["width"])]
         if found:
             # у поиска видео нет фильтра ориентации — выбираем сами, порядок по популярности сохраняется
             found.sort(key=lambda item: (item[1]["height"] <= item[1]["width"],
@@ -94,9 +96,10 @@ def find_video(keywords: list[str], seconds: float, used: set) -> tuple[dict, di
     return None
 
 
-def _download(link: str, target: Path) -> None:
+def download(link: str, target: Path) -> None:
+    started = time.monotonic()
     try:
-        with requests.get(link, stream=True, timeout=60) as response:
+        with requests.get(link, stream=True, timeout=(10, 60)) as response:
             response.raise_for_status()
             size = 0
             with target.open("wb") as file:
@@ -104,41 +107,8 @@ def _download(link: str, target: Path) -> None:
                     size += len(chunk)
                     if size > MAX_BYTES:
                         raise PipelineError("Стоковый файл слишком большой.")
+                    if time.monotonic() - started > DOWNLOAD_DEADLINE:
+                        raise PipelineError("Стоковое видео качается слишком долго.")
                     file.write(chunk)
     except requests.RequestException as error:
         raise PipelineError(f"Не получилось скачать стоковое видео: {error}") from error
-
-
-def fetch_clips(scenes: list[dict], durations: list[float], folder: Path) -> tuple[list[Path | None], list[str]]:
-    """Скачивает по ролику на сцену. Возвращает пути (None — не нашлось) и строки с авторами."""
-    folder.mkdir(parents=True, exist_ok=True)
-    clips: list[Path | None] = []
-    credits: list[str] = []
-    used: set = set()
-    for number, (scene, seconds) in enumerate(zip(scenes, tqdm(durations, desc="Стоки", unit="сц")), 1):
-        found = find_video(scene.get("stock_keywords") or [], seconds, used)
-        if not found:
-            tqdm.write(f"Сцена {number}: на Pixabay ничего не нашлось.")
-            clips.append(None)
-            continue
-        video, file = found
-        used.add(video.get("id"))
-        target = folder / f"scene{number}.mp4"
-        _download(file["url"], target)
-        clips.append(target)
-        author = video.get("user") or "автор не указан"
-        page = video.get("pageURL") or "https://pixabay.com"
-        credits.append(f"Сцена {number}: video by {author} via Pixabay — {page}")
-    return clips, credits
-
-
-def fill_gaps(clips: list[Path | None]) -> list[Path] | None:
-    """Пустые сцены берут соседний ролик. None — не нашлось вообще ничего."""
-    previous = next((c for c in clips if c), None)
-    if previous is None:
-        return None
-    result = []
-    for clip in clips:
-        previous = clip or previous
-        result.append(previous)
-    return result

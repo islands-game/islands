@@ -81,13 +81,14 @@
     <section data-panel="scenes" hidden>
       <div class="card">
         <h2>Ролик по сценам</h2>
-        <p class="dim">Нейросеть составит план из нескольких сцен, а для каждой найдётся своё видео на
-          <a href="https://pixabay.com" target="_blank" rel="noopener noreferrer">Pixabay</a>.</p>
+        <p class="dim">Нейросеть составит план из нескольких сцен. Для каждой ищется видео на
+          <a href="https://pixabay.com" target="_blank" rel="noopener noreferrer">Pixabay</a> (нужен ключ), а если его нет — картинка ИИ от
+          <a href="https://pollinations.ai" target="_blank" rel="noopener noreferrer">Pollinations</a> с плавным наездом.</p>
         <label>Тема<input id="planTopic" maxlength="300" placeholder="Например: почему океан солёный"></label>
         <div class="grid"><label>Длина, секунд<input type="number" id="planSeconds" min="15" max="90" value="40"></label></div>
         <div class="row"><button id="makePlan" class="primary">Составить план</button></div>
         <div id="plan"></div>
-        <p class="dim">Проверь факты и текст до сборки. Видео ищется по английским словам под каждой сценой.</p>
+        <p class="dim">Проверь факты и текст до сборки. Видео ищется по английским словам под каждой сценой; картинки ИИ тоже проверь перед публикацией.</p>
       </div>
     </section>
 
@@ -100,6 +101,7 @@
           <label id="backgroundBox">Фон<select id="background"></select></label>
           <label>Музыка<select id="music"></select></label>
         </div>
+        <label class="check"><input type="checkbox" id="yo" checked> Расставлять букву «ё» (русский текст)</label>
         <div class="row">
           <button data-open="backgrounds">Папка фонов</button>
           <button data-open="music">Папка музыки</button>
@@ -376,11 +378,11 @@ $('create').onclick = async () => {
   if (tab === 'scenes') {
     if (!plan) { showError('Сначала составь план.'); return; }
     Object.assign(body, {
-      plan, voice: $('voice').value, rate: Number($('rate').value),
+      plan, yo: $('yo').checked, voice: $('voice').value, rate: Number($('rate').value),
       music: $('music').value === '-' ? '' : $('music').value, noMusic: $('music').value === '-'
     });
   } else if (tab === 'make') Object.assign(body, {
-    text: $('text').value, voice: $('voice').value, rate: Number($('rate').value), background: $('background').value,
+    text: $('text').value, yo: $('yo').checked, voice: $('voice').value, rate: Number($('rate').value), background: $('background').value,
     music: $('music').value === '-' ? '' : $('music').value, noMusic: $('music').value === '-', topicKey
   });
   else Object.assign(body, {

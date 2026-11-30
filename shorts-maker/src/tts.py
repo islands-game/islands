@@ -10,7 +10,7 @@ import edge_tts
 from tqdm import tqdm
 
 import config
-from src import PipelineError
+from src import PipelineError, yo as yo_letters
 
 
 @dataclass
@@ -37,11 +37,14 @@ async def _stream(text: str, voice: str, rate: str, audio_path: Path) -> list[Wo
 
 def restore_punctuation(text: str, words: list[Word]) -> list[Word]:
     """edge-tts отдаёт слова без знаков препинания — берём их из исходного текста."""
-    lower = text.lower()
+    def plain(value: str) -> str:
+        return value.lower().replace("ё", "е")  # голос и текст могут расходиться в «ё»
+
+    lower = plain(text)
     position = 0
     spans: list[tuple[int, int] | None] = []
     for word in words:
-        index = lower.find(word.text.lower(), position)
+        index = lower.find(plain(word.text), position)
         if index < 0 or index - position > 80:
             spans.append(None)
             continue
@@ -58,7 +61,8 @@ def restore_punctuation(text: str, words: list[Word]) -> list[Word]:
     return words
 
 
-def synthesize(text: str, voice: str, rate: str, audio_path: Path, fallback: bool = True) -> list[Word]:
+def synthesize(text: str, voice: str, rate: str, audio_path: Path, fallback: bool = True,
+               yo: bool = True) -> list[Word]:
     """Создаёт MP3 с озвучкой и возвращает слова с таймкодами.
 
     Сервис Microsoft бывает нестабилен: повторяем запрос, а если голос так и
@@ -67,6 +71,8 @@ def synthesize(text: str, voice: str, rate: str, audio_path: Path, fallback: boo
     if not text.strip():
         raise PipelineError("Пустой текст — нечего озвучивать.")
     audio_path.parent.mkdir(parents=True, exist_ok=True)
+    if yo:
+        text = yo_letters.restore(text)
 
     voices = [voice]
     if fallback and voice in config.FALLBACK_VOICES:

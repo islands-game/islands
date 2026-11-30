@@ -83,8 +83,8 @@ def duck_expression(words: list[Word], settings: RenderSettings) -> str:
     return f"{high}-{high - low:.4f}*clip({_balanced_sum(terms)},0,1)"
 
 
-def frame_filters(settings: RenderSettings, unique: Uniqueness) -> list[str]:
-    """Заполняет кадр 9:16 (кроп по центру)."""
+def video_chain(settings: RenderSettings, unique: Uniqueness, subtitles_filter: str) -> str:
+    """Заполняет кадр 9:16 (кроп по центру), цвет, субтитры, микросдвиг скорости."""
     width, height = settings.width, settings.height
     scaled_w = round(width * (1 + unique.zoom) / 2) * 2
     scaled_h = round(height * (1 + unique.zoom) / 2) * 2
@@ -94,12 +94,6 @@ def frame_filters(settings: RenderSettings, unique: Uniqueness) -> list[str]:
         f":(ih-oh)/2+({unique.shift_y:.3f}-0.5)*{scaled_h - height}",
         "setsar=1",
     ]
-    return filters
-
-
-def finish_filters(settings: RenderSettings, unique: Uniqueness, subtitles_filter: str) -> list[str]:
-    """Цвет, субтитры, микросдвиг скорости."""
-    filters: list[str] = []
     if settings.uniquify:
         filters.append(
             f"eq=brightness={unique.brightness:.4f}:contrast={unique.contrast:.4f}"
@@ -111,35 +105,7 @@ def finish_filters(settings: RenderSettings, unique: Uniqueness, subtitles_filte
     if unique.speed != 1.0:
         filters += [f"setpts=PTS/{unique.speed}", f"fps={settings.fps}"]
     filters.append("format=yuv420p")
-    return filters
-
-
-def video_chain(settings: RenderSettings, unique: Uniqueness, subtitles_filter: str) -> str:
-    return ",".join(frame_filters(settings, unique) + finish_filters(settings, unique, subtitles_filter))
-
-
-def scene_graph(settings: RenderSettings, unique: Uniqueness, subtitles_filter: str,
-                scenes: list[tuple[Path, float, str]]) -> tuple[list[str], list[str]]:
-    """Входы и фильтры для ролика из сцен (клип, секунды, переход)."""
-    inputs: list[str] = []
-    graph: list[str] = []
-    elapsed, first_frame = 0.0, 0
-    for number, (clip, seconds, transition) in enumerate(scenes):
-        elapsed += seconds
-        frames = max(1, round(elapsed * settings.fps) - first_frame)  # без накопления ошибки округления
-        first_frame += frames
-        # короткий клип зацикливается, длинный обрезается
-        inputs += ["-stream_loop", "-1", "-t", f"{seconds + 0.5:.3f}", "-i", str(Path(clip).resolve())]
-        chain = frame_filters(settings, unique) + [
-            f"fps={settings.fps}", f"trim=end_frame={frames}", "setpts=PTS-STARTPTS", "format=yuv420p",
-        ]
-        if number and transition != "cut":  # fade и dissolve — короткое проявление из чёрного
-            chain.append("fade=t=in:st=0:d=0.25")
-        graph.append(f"[{number}:v]{','.join(chain)}[s{number}]")
-    joined = "".join(f"[s{n}]" for n in range(len(scenes)))
-    finish = ",".join(finish_filters(settings, unique, subtitles_filter))
-    graph.append(f"{joined}concat=n={len(scenes)}:v=1:a=0,{finish}[v]")
-    return inputs, graph
+    return ",".join(filters)
 
 
 def prepare_job(job_dir: Path, words: list[Word], style: SubtitleStyle, settings: RenderSettings) -> str:
@@ -179,12 +145,9 @@ def render_video(
     music: Path | None = None,
     use_music: bool = True,
     seed: int | None = None,
-    scenes: list[tuple[Path, float, str]] | None = None,
 ) -> Path:
-    """Фон (или клипы сцен) + голос + музыка + субтитры → готовый MP4."""
+    """Фон + голос + музыка + субтитры → готовый MP4."""
     rng = random.Random(seed)
-    if scenes:
-        background = scenes[0][0]
     background = background or pick_file(config.BACKGROUNDS_DIR, config.VIDEO_EXTENSIONS, rng)
     if background is None:
         raise PipelineError(
@@ -210,22 +173,16 @@ def render_video(
     final_duration = total / unique.speed
     subtitles_filter = prepare_job(job_dir, words, style, settings)
 
-    if scenes:
-        inputs, graph = scene_graph(settings, unique, subtitles_filter, scenes)
-        voice_index = len(scenes)
+    inputs: list[str] = []
+    if info.duration > total + 1:
+        inputs += ["-ss", f"{rng.uniform(0, info.duration - total - 0.5):.2f}"]  # случайный отрезок
     else:
-        inputs = []
-        if info.duration > total + 1:
-            inputs += ["-ss", f"{rng.uniform(0, info.duration - total - 0.5):.2f}"]  # случайный отрезок
-        else:
-            inputs += ["-stream_loop", "-1"]  # короткий фон зацикливаем
-        inputs += ["-t", f"{total + 0.5:.3f}", "-i", str(background)]
-        graph = [f"[0:v]{video_chain(settings, unique, subtitles_filter)}[v]"]
-        voice_index = 1
-    inputs += ["-i", str(Path(voice).resolve())]
+        inputs += ["-stream_loop", "-1"]  # короткий фон зацикливаем
+    inputs += ["-t", f"{total + 0.5:.3f}", "-i", str(background), "-i", str(Path(voice).resolve())]
 
     speed = f",atempo={unique.speed}" if unique.speed != 1.0 else ""
-    voice_chain = f"[{voice_index}:a]aresample=48000,aformat=channel_layouts=stereo,apad=whole_dur={total:.3f}"
+    graph = [f"[0:v]{video_chain(settings, unique, subtitles_filter)}[v]"]
+    voice_chain = f"[1:a]aresample=48000,aformat=channel_layouts=stereo,apad=whole_dur={total:.3f}"
 
     if music is None:
         graph.append(f"{voice_chain}{speed}[a]")
@@ -234,7 +191,7 @@ def render_video(
         fade_start = max(0.0, total - 1.0)
         graph += [
             f"{voice_chain}[voice]",
-            f"[{voice_index + 1}:a]aresample=48000,aformat=channel_layouts=stereo,atrim=0:{total:.3f},"
+            f"[2:a]aresample=48000,aformat=channel_layouts=stereo,atrim=0:{total:.3f},"
             f"volume='{duck_expression(words, settings)}':eval=frame,"
             f"afade=t=out:st={fade_start:.3f}:d=1[music]",
             f"[voice][music]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95:level=false{speed}[a]",

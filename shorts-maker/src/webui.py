@@ -168,8 +168,6 @@ class App:
                 if kind == "scenes":
                     from src.director import validate_plan
 
-                    if not keys.get("PIXABAY_API_KEY"):
-                        raise PipelineError("Нужен ключ Pixabay: добавь его на вкладке «Ключи».")
                     text = json.dumps(validate_plan(data.get("plan")), ensure_ascii=False)
                     option, suffix = "--plan", "json"
                 else:
@@ -191,6 +189,8 @@ class App:
                     arguments.append("--no-music")
                 elif music:
                     arguments.append(f"--music={music}")
+                if not data.get("yo", True):
+                    arguments.append("--no-yo")
                 topic_key = _text(data, "topicKey", 300)
                 # пишем файл, только когда все поля уже проверены
                 config.TEMP_DIR.mkdir(parents=True, exist_ok=True)

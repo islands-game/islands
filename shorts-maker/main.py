@@ -32,6 +32,7 @@ def _voice_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--background", type=Path, help="конкретный фон вместо случайного")
     parser.add_argument("--music", type=Path, help="конкретная музыка вместо случайной")
     parser.add_argument("--no-music", action="store_true")
+    parser.add_argument("--no-yo", action="store_true", help="не расставлять букву «ё» (ruaccent)")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -56,6 +57,13 @@ def build_parser() -> argparse.ArgumentParser:
     plan.add_argument("--language", default="русский")
     plan.add_argument("--seconds", type=int, default=40, help="желаемая длина ролика")
     plan.add_argument("-o", "--output", type=Path, help="куда сохранить (по умолчанию в output/)")
+
+    track = commands.add_parser("background", help="только фоновая дорожка по плану сцен")
+    track.add_argument("plan", type=Path, help="план (JSON из команды plan) или список сцен")
+    track.add_argument("-o", "--output", type=Path, help="по умолчанию output/background_track.mp4")
+    track.add_argument("--background", type=Path, help="свой запасной фон")
+    track.add_argument("--seed", type=int)
+    track.add_argument("--keep-temp", action="store_true")
 
     auto = commands.add_parser("auto", help="найти вирусную тему и сделать видео")
     auto.add_argument("--source", choices=("reddit", "google"), default="reddit")
@@ -100,7 +108,7 @@ def check_environment() -> int:
     if not has_filter("subtitles"):
         print("  ОШИБКА: нет фильтра subtitles (libass)")
         problems += 1
-    for module in ("edge_tts", "tqdm", "requests", "yt_dlp", "faster_whisper"):
+    for module in ("edge_tts", "tqdm", "requests", "yt_dlp", "faster_whisper", "ruaccent"):
         try:
             __import__(module)
             print(f"{module:15} OK")
@@ -125,7 +133,7 @@ def produce_video(text: str, args: argparse.Namespace, output: Path, job_dir: Pa
 
     voice_name = config.VOICES.get(args.voice.lower(), args.voice)
     voice_path = job_dir / "voice.mp3"
-    words = synthesize(text, voice_name, args.rate, voice_path)
+    words = synthesize(text, voice_name, args.rate, voice_path, yo=not args.no_yo)
     result = render_video(
         voice_path, words, output, job_dir, settings, style,
         background=args.background, music=args.music,
@@ -224,6 +232,29 @@ def run(args: argparse.Namespace) -> int:
         print(f"Готово: {target}")
         return 0
 
+    if args.command == "background":
+        import json
+
+        from src.background import build_background_track
+        from src.director import validate_plan
+
+        try:
+            data = json.loads(args.plan.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError) as error:
+            raise PipelineError(f"Не удалось прочитать {args.plan}: {error}") from error
+        plan = validate_plan({"scenes": data} if isinstance(data, list) else data)
+        work = config.TEMP_DIR / f"job_{time.strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:4]}"
+        built = build_background_track(
+            plan["scenes"], args.output or config.OUTPUT_DIR / "background_track.mp4", work,
+            background=args.background, seed=args.seed,
+        )
+        if built.credits:
+            built.path.with_suffix(".credits.txt").write_text("\n".join(built.credits) + "\n", encoding="utf-8")
+        if not args.keep_temp:
+            shutil.rmtree(work, ignore_errors=True)
+        print(f"\nГотово: {built.path}")
+        return 0
+
     settings = RenderSettings(fps=args.fps, uniquify=not args.no_uniquify)
     style = SubtitleStyle(mode=args.subs)
     stamp = f"{time.strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:4]}"
@@ -249,7 +280,7 @@ def run(args: argparse.Namespace) -> int:
         result = produce_from_plan(
             validate_plan(data), config.VOICES.get(args.voice.lower(), args.voice), args.rate, output, job_dir,
             settings, style, background=args.background, music=args.music,
-            use_music=not args.no_music, seed=args.seed,
+            use_music=not args.no_music, seed=args.seed, yo=not args.no_yo,
         )
     elif args.command == "make":
         from src.script_gen import clean_text, generate_script
