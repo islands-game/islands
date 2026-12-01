@@ -147,7 +147,7 @@ class App:
                        for p in videos[:30]],
             "looks": looks.available(),
             "keys": keys.status(),
-            "api": 4,
+            "api": 5,
             "job": self.job.status() if self.job else None,
         }
 
@@ -274,8 +274,16 @@ class App:
         return {"text": generate_script(topic, provider, language, 100)}
 
     def plan(self, data: dict) -> dict:
-        from src.director import make_plan
+        from src.director import MAX_TEXT, make_plan, make_plan_from_text
 
+        provider = _choice(data, "llm", ("gemini", "ollama"), "gemini")
+        ready = data.get("text")
+        if ready is not None:  # свой текст: длину не спрашиваем
+            if not isinstance(ready, str) or not ready.strip():
+                raise PipelineError("Вставь текст.")
+            if len(ready) > MAX_TEXT:
+                raise PipelineError(f"Текст слишком длинный: можно до {MAX_TEXT} знаков.")
+            return {"plan": make_plan_from_text(ready, provider)}
         topic = _text(data, "topic", 300)
         if not topic:
             raise PipelineError("Напиши тему.")
@@ -284,7 +292,7 @@ class App:
             raise PipelineError("Длина ролика — от 15 до 90 секунд.")
         return {"plan": make_plan(
             topic,
-            _choice(data, "llm", ("gemini", "ollama"), "gemini"),
+            provider,
             _choice(data, "language", ("русский", "english", "ქართული"), "русский"),
             seconds,
         )}

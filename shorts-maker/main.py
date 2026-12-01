@@ -55,7 +55,9 @@ def build_parser() -> argparse.ArgumentParser:
     _common_options(make)
 
     plan = commands.add_parser("plan", help="составить план ролика по сценам (JSON)")
-    plan.add_argument("--topic", required=True)
+    source = plan.add_mutually_exclusive_group(required=True)
+    source.add_argument("--topic")
+    source.add_argument("--text-file", type=Path, help="готовый текст: длина ролика получится по нему")
     plan.add_argument("--llm", choices=("gemini", "ollama"), default="gemini")
     plan.add_argument("--language", default="русский")
     plan.add_argument("--seconds", type=int, default=40, help="желаемая длина ролика")
@@ -246,9 +248,12 @@ def run(args: argparse.Namespace) -> int:
     if args.command == "plan":
         import json
 
-        from src.director import make_plan
+        from src.director import make_plan, make_plan_from_text
 
-        data = make_plan(args.topic, args.llm, args.language, args.seconds)
+        if args.text_file:
+            data = make_plan_from_text(args.text_file.read_text(encoding="utf-8-sig"), args.llm)
+        else:
+            data = make_plan(args.topic, args.llm, args.language, args.seconds)
         target = args.output or config.OUTPUT_DIR / f"plan_{time.strftime('%Y%m%d_%H%M%S')}.json"
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
