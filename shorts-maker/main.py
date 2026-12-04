@@ -54,6 +54,18 @@ def build_parser() -> argparse.ArgumentParser:
     _voice_options(make)
     _common_options(make)
 
+    cartoon = commands.add_parser("cartoon", help="мультик из сценария (JSON), примеры в cartoons/")
+    cartoon.add_argument("script", type=Path)
+    cartoon.add_argument("--rate", default="+6%", help="скорость речи")
+    cartoon.add_argument("--no-yo", action="store_true", help="не расставлять букву «ё»")
+    cartoon.add_argument("--keep-temp", action="store_true", help="не удалять рабочие файлы")
+    cartoon.add_argument("-o", "--output", type=Path, help="по умолчанию в output/")
+
+    story = commands.add_parser("story", help="по рассказу написать сценарий мультика (JSON)")
+    story.add_argument("text_file", type=Path, help="файл с рассказом (UTF-8)")
+    story.add_argument("--llm", choices=("gemini", "ollama"), default="gemini")
+    story.add_argument("-o", "--output", type=Path, help="по умолчанию в output/")
+
     plan = commands.add_parser("plan", help="составить план ролика по сценам (JSON)")
     source = plan.add_mutually_exclusive_group(required=True)
     source.add_argument("--topic")
@@ -258,6 +270,39 @@ def run(args: argparse.Namespace) -> int:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
         print(f"Готово: {target}")
+        return 0
+
+    if args.command == "story":
+        import json
+
+        from src.cartoon.story import write_script
+
+        try:
+            text = args.text_file.read_text(encoding="utf-8-sig")
+        except (OSError, ValueError) as error:
+            raise PipelineError(f"Не удалось прочитать {args.text_file}: {error}") from error
+        data = write_script(text, args.llm)
+        target = args.output or config.OUTPUT_DIR / f"cartoon_{time.strftime('%Y%m%d_%H%M%S')}.json"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        print(f"Сценарий: {target}\nСобрать мультик: python main.py cartoon \"{target}\"")
+        return 0
+
+    if args.command == "cartoon":
+        from src.cartoon import engine, script
+
+        stamp = f"{time.strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:4]}"
+        output = args.output or config.OUTPUT_DIR / f"cartoon_{stamp}.mp4"
+        if output.suffix.lower() != ".mp4":
+            output = output.with_name(output.name + ".mp4")
+        work = config.TEMP_DIR / f"job_{stamp}"
+        engine.produce(script.load(args.script), output, work, rate=args.rate, yo=not args.no_yo)
+        copy = output.with_suffix(".json")  # чтобы поправить и собрать снова
+        if copy.resolve() != args.script.resolve():
+            shutil.copyfile(args.script, copy)
+        if not args.keep_temp:
+            shutil.rmtree(work, ignore_errors=True)
+        print(f"\nГотово: {output}")
         return 0
 
     if args.command == "background":

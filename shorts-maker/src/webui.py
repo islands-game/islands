@@ -147,12 +147,12 @@ class App:
                        for p in videos[:30]],
             "looks": looks.available(),
             "keys": keys.status(),
-            "api": 5,
+            "api": 6,
             "job": self.job.status() if self.job else None,
         }
 
     def start(self, data: dict) -> dict:
-        kind = _choice(data, "kind", ("make", "scenes", "clip"), "make")
+        kind = _choice(data, "kind", ("make", "scenes", "cartoon", "clip"), "make")
         output = config.OUTPUT_DIR / f"{kind}_{time.strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:4]}.mp4"
         common = [
             f"--output={output}",
@@ -166,7 +166,19 @@ class App:
             if self.job and self.job.state == "running":
                 raise PipelineError("Уже идёт сборка. Дождись конца или отмени.")
             cleanup, topic_key = None, ""
-            if kind in ("make", "scenes"):
+            if kind == "cartoon":
+                from src.cartoon import script as cartoon_script
+
+                scenario = data.get("script")
+                cartoon_script.validate(scenario)
+                scenario = {**scenario, "ad": data.get("adLabel") is True}
+                cleanup = config.TEMP_DIR / f"ui_{uuid.uuid4().hex}.json"
+                arguments = ["cartoon", str(cleanup), f"--output={output}"]
+                if not data.get("yo", True):
+                    arguments.append("--no-yo")
+                config.TEMP_DIR.mkdir(parents=True, exist_ok=True)
+                cleanup.write_text(json.dumps(scenario, ensure_ascii=False), encoding="utf-8")
+            elif kind in ("make", "scenes"):
                 if kind == "scenes":
                     from src.director import validate_plan
 
@@ -272,6 +284,16 @@ class App:
         if not topic:
             raise PipelineError("Напиши тему.")
         return {"text": generate_script(topic, provider, language, 100)}
+
+    def cartoon(self, data: dict) -> dict:
+        from src.cartoon.story import MAX_STORY, write_script
+
+        story = data.get("story")
+        if not isinstance(story, str) or not story.strip():
+            raise PipelineError("Напиши рассказ.")
+        if len(story) > MAX_STORY:
+            raise PipelineError(f"Рассказ слишком длинный: можно до {MAX_STORY} знаков.")
+        return {"script": write_script(story, _choice(data, "llm", ("gemini", "ollama"), "gemini"))}
 
     def plan(self, data: dict) -> dict:
         from src.director import MAX_TEXT, make_plan, make_plan_from_text
@@ -410,7 +432,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self._local_host() or self.headers.get("X-Token") != TOKEN:
             return self._json({"error": "Обнови страницу (F5)."}, HTTPStatus.FORBIDDEN)
         actions = {"/api/start": self.app.start, "/api/cancel": self.app.cancel, "/api/trends": self.app.trends,
-                   "/api/script": self.app.script, "/api/plan": self.app.plan, "/api/open": self.app.open_folder,
+                   "/api/script": self.app.script, "/api/plan": self.app.plan, "/api/cartoon": self.app.cartoon, "/api/open": self.app.open_folder,
                    "/api/keys/save": self.app.save_keys, "/api/keys/delete": self.app.delete_keys,
                    "/api/keys/check": self.app.check_key}
         action = actions.get(self.path)

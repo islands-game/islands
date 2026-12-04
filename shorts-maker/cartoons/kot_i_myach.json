@@ -1,0 +1,38 @@
+{
+  "title": "Кот и потерянный мяч",
+  "characters": {
+    "мальчик": {"kind": "person", "voice": "child", "color": "green"},
+    "кот": {"kind": "cat", "voice": "deep"}
+  },
+  "scenes": [
+    {
+      "background": "forest",
+      "cast": [{"id": "мальчик", "at": "left"}, {"id": "кот", "at": "right"}],
+      "props": [{"item": "ball", "at": "center"}],
+      "steps": [
+        {"do": "mood", "who": "мальчик", "mood": "sad"},
+        {"do": "enter", "who": "мальчик", "from": "left"},
+        {"say": "narrator", "text": "Однажды Петя потерял в лесу свой мяч."},
+        {"say": "мальчик", "text": "Где же он? Я искал его всё утро!"},
+        {"do": "enter", "who": "кот", "from": "right"},
+        {"say": "кот", "text": "Мяу. А под ноги ты смотреть пробовал?", "look": "ball"},
+        {"do": "surprise", "who": "мальчик"},
+        {"do": "take", "who": "мальчик", "item": "ball"},
+        {"do": "mood", "who": "мальчик", "mood": "happy"},
+        {"do": "jump", "who": "мальчик"},
+        {"say": "мальчик", "text": "Нашёлся! Спасибо, котик!"}
+      ]
+    },
+    {
+      "background": "street",
+      "cast": [{"id": "мальчик", "at": "left"}, {"id": "кот", "at": "right"}],
+      "props": [{"item": "ball", "holders": ["мальчик"]}],
+      "steps": [
+        {"say": "кот", "text": "Теперь с тебя рыбка."},
+        {"do": "wave", "who": "мальчик"},
+        {"do": "look", "who": "all", "to": "viewer"},
+        {"do": "banner", "lines": ["Конец!"], "seconds": 2}
+      ]
+    }
+  ]
+}

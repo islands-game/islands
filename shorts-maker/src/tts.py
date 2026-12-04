@@ -62,7 +62,7 @@ def restore_punctuation(text: str, words: list[Word]) -> list[Word]:
 
 
 def synthesize(text: str, voice: str, rate: str, audio_path: Path, fallback: bool = True,
-               yo: bool = True) -> list[Word]:
+               yo: bool = True, timeout: float | None = None) -> list[Word]:
     """Создаёт MP3 с озвучкой и возвращает слова с таймкодами.
 
     Сервис Microsoft бывает нестабилен: повторяем запрос, а если голос так и
@@ -84,7 +84,7 @@ def synthesize(text: str, voice: str, rate: str, audio_path: Path, fallback: boo
             tqdm.write(f"ВНИМАНИЕ: голос {voice} не отвечает, озвучиваю запасным {current}.")
         for attempt in range(1, config.TTS_RETRIES + 1):
             try:
-                words = asyncio.run(_stream(text, current, rate, audio_path))
+                words = asyncio.run(asyncio.wait_for(_stream(text, current, rate, audio_path), timeout))
                 if not words or audio_path.stat().st_size == 0:
                     raise PipelineError("edge-tts не вернул аудио или таймкоды слов.")
                 return restore_punctuation(text, words)

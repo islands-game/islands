@@ -1,0 +1,23 @@
+{
+  "title": "Бананы и посылка",
+  "characters": {
+    "первый": {"kind": "banana", "voice": "funny"},
+    "второй": {"kind": "banana", "voice": "woman"}
+  },
+  "scenes": [
+    {
+      "background": "room",
+      "cast": [{"id": "первый", "at": "left"}, {"id": "второй", "at": "right"}],
+      "props": [{"item": "parcel", "label": "BRING", "holders": ["первый", "второй"]}],
+      "steps": [
+        {"say": "первый", "text": "Я банан, ты банан… Тогда почему у нас родилась посылка?!", "look": "parcel"},
+        {"say": "второй", "text": "Да потому что нам нужно отправить посылку!"},
+        {"do": "surprise", "who": "первый"},
+        {"do": "look", "who": "all", "to": "viewer"},
+        {"do": "wait", "seconds": 0.6},
+        {"do": "zoom", "to": "parcel"},
+        {"do": "banner", "lines": ["BRING — доставляем", "даже банановые истории!"]}
+      ]
+    }
+  ]
+}

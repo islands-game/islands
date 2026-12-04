@@ -61,6 +61,7 @@
     <div class="tabs" role="tablist">
       <button role="tab" data-tab="make">Из текста</button>
       <button role="tab" data-tab="scenes">Сцены</button>
+      <button role="tab" data-tab="cartoon">Мультик</button>
       <button role="tab" data-tab="trends">Темы</button>
       <button role="tab" data-tab="clip">Нарезка</button>
       <button role="tab" data-tab="keys">Ключи</button>
@@ -96,6 +97,19 @@
         <div class="row"><button id="makePlan" class="primary">Составить план</button></div>
         <div id="plan"></div>
         <p class="dim">Проверь факты и текст до сборки. Видео ищется по английским словам под каждой сценой; картинки ИИ тоже проверь перед публикацией.</p>
+      </div>
+    </section>
+
+    <section data-panel="cartoon" hidden>
+      <div class="card">
+        <h2>Мультик по рассказу</h2>
+        <p class="dim">Нейросеть напишет сценарий, программа нарисует плоский 2D-мультик из своих персонажей, фонов и предметов.
+          Чего в наборе нет, заменяется похожим. Не пиши в рассказе имена, фамилии и другие личные данные настоящих людей:
+          он уходит в выбранную нейросеть, а реплики — в сервис озвучки.</p>
+        <label>Рассказ<textarea id="story" maxlength="4000" placeholder="Например: девочка нашла в лесу ключ, а лиса сказала, что он открывает звезду…"></textarea></label>
+        <div class="row"><button id="makeCartoon" class="primary">Написать сценарий</button></div>
+        <div id="cartoon"></div>
+        <label class="check"><input type="checkbox" id="cartoonAd"> Это реклама: добавить пометку «Реклама»</label>
       </div>
     </section>
 
@@ -354,7 +368,7 @@ function render(state) {
   }
   // страница читается с диска заново, а программа в памяти может остаться старой
   if (state.keys) showKeys(state.keys);
-  if (state.api !== 5 && $('error').hidden) showError('Программа запущена в старой версии. Закрой чёрное окно и запусти «Открыть shorts-maker.bat» заново, потом обнови страницу.');
+  if (state.api !== 6 && $('error').hidden) showError('Программа запущена в старой версии. Закрой чёрное окно и запусти «Открыть shorts-maker.bat» заново, потом обнови страницу.');
   if (key !== listsKey) {
     listsKey = key;
     options($('background'), state.backgrounds, [['', state.backgrounds.length ? 'случайный' : 'нет файлов — добавь в папку']]);
@@ -400,7 +414,10 @@ async function poll() {
 $('create').onclick = async () => {
   showError('');
   const body = { kind: tab, subs: $('subs').value, fps: Number($('fps').value), uniquify: $('uniquify').checked };
-  if (tab === 'scenes') {
+  if (tab === 'cartoon') {
+    if (!cartoon) { showError('Сначала напиши сценарий.'); return; }
+    Object.assign(body, { script: cartoon, adLabel: $('cartoonAd').checked, yo: $('yo').checked });
+  } else if (tab === 'scenes') {
     if (!plan) { showError('Сначала составь план.'); return; }
     Object.assign(body, {
       plan, look: $('look').value, adLabel: $('adLabel').checked, yo: $('yo').checked, voice: $('voice').value, rate: Number($('rate').value),
@@ -507,6 +524,73 @@ $('makePlan').onclick = () => busy($('makePlan'), 'Составляю…', async
   });
   plan = data.plan;
   showPlan();
+});
+
+const NAMES = {
+  kind: { person: 'человек', girl: 'девочка', grandpa: 'дедушка', cat: 'кот', dog: 'собака', rabbit: 'заяц', bear: 'медведь',
+    fox: 'лиса', mouse: 'мышь', pig: 'свинка', dragon: 'дракон', banana: 'банан', robot: 'робот', blob: 'существо' },
+  voice: { man: 'мужской', woman: 'женский', child: 'детский', funny: 'писклявый', deep: 'низкий' },
+  background: { room: 'комната', street: 'улица', forest: 'лес', night: 'ночь', beach: 'пляж', space: 'космос' },
+  item: { parcel: 'посылка', ball: 'мяч', flower: 'цветок', apple: 'яблоко', gift: 'подарок', book: 'книга', cake: 'торт',
+    fish: 'рыба', key: 'ключ', star: 'звезда' },
+  do: { enter: 'выходит', exit: 'уходит', jump: 'прыгает', surprise: 'удивляется', wave: 'машет', mood: 'настроение',
+    look: 'смотрит', take: 'берёт', zoom: 'камера', banner: 'надпись', wait: 'пауза' }
+};
+let cartoon = null;
+
+function choice(label, group, value, change) {
+  const box = document.createElement('label'), select = document.createElement('select');
+  box.textContent = label;
+  select.replaceChildren(...Object.entries(NAMES[group]).map(([key, name]) => new Option(name, key)));
+  select.value = value;
+  select.onchange = () => change(select.value);
+  box.append(select);
+  return box;
+}
+
+function note(text) {
+  const line = document.createElement('div');
+  line.className = 'dim';
+  line.textContent = text;  // только textContent: это текст от нейросети
+  return line;
+}
+
+function describe(step) {
+  const who = step.who === 'all' ? 'все' : step.who;
+  const target = NAMES.item[step.item || step.to] || (step.to === 'viewer' ? 'на зрителя' : step.to === 'none' ? 'отъезжает' : step.to);
+  const extra = { enter: '', exit: '', mood: { happy: 'радость', sad: 'грусть', normal: 'спокойствие' }[step.mood],
+    look: target, take: target, zoom: step.to === 'none' ? target : `крупно — ${target}`, banner: (step.lines || []).join(' '), wait: `${step.seconds || 1} с` }[step.do];
+  return ['• ' + (who ? who + ':' : ''), NAMES.do[step.do], extra].filter(Boolean).join(' ');
+}
+
+function showCartoon() {
+  const title = document.createElement('h2');
+  title.textContent = cartoon.title || 'Мультик';
+  const heroes = Object.entries(cartoon.characters).map(([name, hero]) => {
+    const row = document.createElement('div');
+    row.className = 'grid';
+    row.append(choice(`${name}: кто это`, 'kind', hero.kind, v => hero.kind = v),
+      choice('Голос', 'voice', hero.voice || 'man', v => hero.voice = v));
+    return row;
+  });
+  const scenes = cartoon.scenes.map((scene, index) => {
+    const box = document.createElement('div');
+    box.className = 'scene';
+    const props = (scene.props || []).map(p => NAMES.item[p.item]).join(', ');
+    box.append(choice(`Сцена ${index + 1}: где происходит`, 'background', scene.background, v => scene.background = v));
+    if (props) box.append(note('Предметы: ' + props));
+    for (const step of scene.steps) {
+      box.append(step.say ? field(`${step.say === 'narrator' ? 'Рассказчик' : step.say} говорит`, 'textarea', step.text, v => step.text = v)
+        : note(describe(step)));
+    }
+    return box;
+  });
+  $('cartoon').replaceChildren(title, ...heroes, ...scenes);
+}
+
+$('makeCartoon').onclick = () => busy($('makeCartoon'), 'Пишу сценарий…', async () => {
+  cartoon = (await api('/api/cartoon', { story: $('story').value, llm: $('llm').value })).script;
+  showCartoon();
 });
 
 setTab('make');

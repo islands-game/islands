@@ -158,6 +158,32 @@ python main.py background output/plan_ДАТА.json -o output/background_track.m
 Слова не меняются, длина ролика получается по озвучке; нейросеть только подбирает визуал к каждой сцене.
 Из консоли: `python main.py plan --text-file текст.txt`.
 
+## Мультики по рассказу
+
+В окне открой вкладку «Мультик», вставь рассказ, нажми «Написать сценарий», проверь реплики и нажми «Создать видео».
+Из консоли: `python main.py story рассказ.txt`, потом `python main.py cartoon <сценарий.json>`.
+Нужен ключ Gemini или Ollama. Рядом с готовым роликом сохраняется его сценарий (`.json`).
+
+## Мультики из сценария
+
+```powershell
+python main.py cartoon cartoons/banan_bring.json
+```
+
+Мультик рисуется векторными фигурами, без платных сервисов; голос — edge-tts. Это плоская 2D-анимация.
+Сценарий — JSON-файл (примеры в `cartoons/`):
+
+- `characters`: имя → `kind` (`person`, `girl`, `grandpa`, `cat`, `dog`, `rabbit`, `bear`, `fox`, `mouse`, `pig`, `dragon`, `banana`, `robot`, `blob`), `voice` (`man`, `woman`, `funny`, `child`, `deep`),
+  `color` по желанию (`red`, `blue`, `green`, `orange`, `purple`, `gray`, `pink`, `yellow`).
+- `scenes`: `background` (`room`, `street`, `forest`, `night`, `beach`, `space`), `cast` (кто и где: `left`, `center`, `right`),
+  `props` (`parcel`, `ball`, `flower`, `apple`, `gift`, `book`, `cake`, `fish`, `key`, `star`; `label` на посылке, `holders` — кто держит) и `steps`.
+- Шаги идут по очереди: `{"say": "имя", "text": "..."}` (или `"say": "narrator"`) и действия `{"do": ...}`:
+  `enter`, `exit`, `jump`, `surprise`, `wave`, `mood` (`happy`, `sad`, `normal`), `look` (на героя, предмет или
+  `viewer`), `take` (`item`), `zoom` (на героя, предмет или `none`), `banner` (`lines`), `wait` (`seconds`).
+- `"ad": true` добавляет пометку «Реклама»; `"subtitles": false` убирает субтитры.
+
+Покажет только то, что есть в наборе; новые рисунки добавляются в `src/cartoon/art.py`.
+
 ## Видео из текста
 
 ```powershell
